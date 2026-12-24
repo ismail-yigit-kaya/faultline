@@ -1,0 +1,37 @@
+x-app: &app
+  build: .
+  restart: unless-stopped
+  depends_on:
+    db: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: faultline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U faultline"]
+      interval: 3s
+      retries: 20
+
+  api:
+    <<: *app
+    ports: ["${PORT:-4000}:4000"]
+    environment: &env
+      DATABASE_URL: postgres://faultline:${POSTGRES_PASSWORD}@db:5432/faultline
+      ROLE: api
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+
+  # Scale with: docker compose up --scale worker=3
+  worker:
+    <<: *app
+    environment: { <<: *env, ROLE: worker }
+
+volumes:
+  data:
